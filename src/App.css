@@ -36,7 +36,7 @@ label {
   color: #c6d2de;
 }
 
-input {
+input, textarea, select {
   display: block;
   width: 100%;
   margin-top: 6px;
@@ -80,4 +80,10 @@ pre {
   white-space: pre-wrap;
   font-size: 13px;
   line-height: 1.7;
+}
+
+.pending-entry {
+  border-top: 2px dashed #2c3744;
+  margin-top: 16px;
+  padding-top: 12px;
 }
