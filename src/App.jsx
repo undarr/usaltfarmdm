@@ -72,7 +72,7 @@ export default function App() {
   return (
     <div className="page">
       <header>
-        <h1>🧂 寒港官堂鹽田 DM 管理</h1>
+        <h1>🧂 寒港官堂鹽地 DM 管理</h1>
         <p className="sub">後端 Google Sheet 管理工具，俾 DM 用。</p>
       </header>
 
