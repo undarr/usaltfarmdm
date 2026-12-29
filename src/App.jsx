@@ -30,6 +30,11 @@ export default function App() {
   const [log, setLog] = useState([])
   const [pending, setPending] = useState(null)
   const [replies, setReplies] = useState({})
+  const [inbox, setInbox] = useState(null)
+  const [playerFilter, setPlayerFilter] = useState('all')
+  const [kindFilter, setKindFilter] = useState('all')
+  const [chatForms, setChatForms] = useState({})
+  const [newChat, setNewChat] = useState({ player: '', contact: '阿高', message: '' })
 
   useEffect(() => { localStorage.setItem('usaltfarmdm-backend', backend) }, [backend])
   useEffect(() => { localStorage.setItem('usaltfarmdm-admin-key', adminKey) }, [adminKey])
@@ -82,11 +87,12 @@ export default function App() {
   async function loadPending() {
     setBusy(true)
     try {
-      const data = await api(backend, { action: 'admin_pending', adminKey })
-      if (!data.ok) note(`❌ ${data.error}`)
+      const data = await api(backend, { action: 'admin_inbox', adminKey })
+      if (!data.ok) note(`❌ ${data.error}（後端要更新 Code.gs 先有 admin_inbox）`)
       else {
-        setPending(data.pending)
-        note(`📥 待裁決社交／探索：${data.pending.length} 項`)
+        setInbox(data)
+        setPending(data.items.filter((i) => i.kind === 'social'))
+        note(`📥 收件箱：${data.items.length} 項`)
       }
     } catch (err) {
       note(`❌ 連唔到後端：${err.message}`)
@@ -115,12 +121,58 @@ export default function App() {
       else {
         note(`✅ 已回覆 ${entry.author} 嘅${entry.type}`)
         setPending((list) => list.filter((e) => e.id !== entry.id))
+        setInbox((box) => box && ({ ...box, items: box.items.filter((e) => e.id !== entry.id) }))
       }
     } catch (err) {
       note(`❌ 連唔到後端：${err.message}`)
     }
     setBusy(false)
   }
+
+  function setChatForm(id, key, value) {
+    setChatForms((f) => ({ ...f, [id]: { ...(f[id] || {}), [key]: value } }))
+  }
+  async function sendChatReply(entry, decision) {
+    const form = chatForms[entry.id] || {}
+    const receiveIds = form.receiveIds || []
+    const counter = decision === 'counter' ? {
+      receiveItemIds: receiveIds,
+      receiveNames: (entry.inventory || [])
+        .filter((i) => receiveIds.includes(i.id)).map((i) => i.name),
+      receiveMoney: Number(form.receiveMoney) || 0,
+      giveMoney: Number(form.giveMoney) || 0,
+      giveItems: (form.giveItems || ['']).map((x) => x.trim()).filter(Boolean),
+    } : null
+    setBusy(true)
+    try {
+      const data = await api(backend, {
+        action: 'admin_chat_reply', adminKey, entryId: entry.id,
+        message: form.message || '', decision, counter,
+      })
+      if (!data.ok) note(`❌ ${data.error}`)
+      else {
+        note(`✅ 已回覆 ${entry.author}（${entry.contact}）${decision !== 'none' ? ` · 交易 ${decision}` : ''}`)
+        setInbox((box) => box && ({ ...box, items: box.items.filter((e) => e.id !== entry.id) }))
+      }
+    } catch (err) { note(`❌ 連唔到後端：${err.message}`) }
+    setBusy(false)
+  }
+  async function sendNewChat() {
+    setBusy(true)
+    try {
+      const data = await api(backend, {
+        action: 'admin_chat_new', adminKey,
+        player: newChat.player, contact: newChat.contact, message: newChat.message,
+      })
+      if (!data.ok) note(`❌ ${data.error}`)
+      else { note(`✅ ${newChat.contact} 已傳訊息俾 ${newChat.player}`); setNewChat({ ...newChat, message: '' }) }
+    } catch (err) { note(`❌ 連唔到後端：${err.message}`) }
+    setBusy(false)
+  }
+  const kindLabels = { job: '找工作', social: '社交／探索', chat: '對話（reply）', new: '對話（new）' }
+  const inboxItems = (inbox?.items || []).filter((i) =>
+    (playerFilter === 'all' || i.author === playerFilter)
+    && (kindFilter === 'all' || i.kind === kindFilter))
 
   return (
     <div className="page">
@@ -157,53 +209,184 @@ export default function App() {
 
 
       <section className="card">
-        <h2>📥 待裁決（社交／探索）</h2>
+        <h2>📥 DM 收件箱</h2>
         <button type="button" disabled={busy || !adminKey} onClick={loadPending}>
-          載入待裁決
+          載入收件箱
         </button>
-        {pending && pending.length === 0 && <p>冇待裁決項目。</p>}
-        {pending && pending.map((entry) => {
-          const reply = replies[entry.id] || {}
-          return (
-            <div key={entry.id} className="pending-entry">
-              <p><strong>{entry.author}</strong> · {entry.type}
-                {entry.place ? ` · ${entry.place}` : ''} · {entry.at}</p>
-              <p>{entry.text}</p>
-              <label>主訊息
-                <textarea rows={3} value={reply.main || ''}
-                  onChange={(e) => setReply(entry.id, 'main', e.target.value)} />
-              </label>
-              <label>行動
-                <input value={reply.action || ''} placeholder="例如：同經理傾偈"
-                  onChange={(e) => setReply(entry.id, 'action', e.target.value)} />
-              </label>
-              <label>技能
-                <select value={reply.skill || SKILLS[0]}
-                  onChange={(e) => setReply(entry.id, 'skill', e.target.value)}>
-                  {SKILLS.map((skill) => (
-                    <option key={skill} value={skill}>{skill}</option>
+        {inbox && (
+          <>
+            <div className="filters">
+              <label>玩家
+                <select value={playerFilter} onChange={(e) => setPlayerFilter(e.target.value)}>
+                  <option value="all">全部玩家</option>
+                  {(inbox.players || []).map((name) => (
+                    <option key={name} value={name}>{name}</option>
                   ))}
                 </select>
               </label>
-              <label>門檻（DC）
-                <input type="number" value={reply.threshold ?? 10}
-                  onChange={(e) => setReply(entry.id, 'threshold', e.target.value)} />
-              </label>
-              <label>成功訊息
-                <textarea rows={2} value={reply.success || ''}
-                  onChange={(e) => setReply(entry.id, 'success', e.target.value)} />
-              </label>
-              <label>失敗訊息
-                <textarea rows={2} value={reply.fail || ''}
-                  onChange={(e) => setReply(entry.id, 'fail', e.target.value)} />
-              </label>
-              <button type="button" disabled={busy || !reply.main || !reply.action}
-                onClick={() => sendReply(entry)}>
-                送出回覆
-              </button>
+              <div className="kind-tabs">
+                {['all', 'job', 'social', 'chat', 'new'].map((kind) => (
+                  <button key={kind} type="button"
+                    className={kindFilter === kind ? 'kind active' : 'kind'}
+                    onClick={() => setKindFilter(kind)}>
+                    {kind === 'all' ? '全部' : kindLabels[kind]}
+                    {kind !== 'all' && kind !== 'new'
+                      ? ` (${inbox.items.filter((i) => i.kind === kind
+                        && (playerFilter === 'all' || i.author === playerFilter)).length})`
+                      : ''}
+                  </button>
+                ))}
+              </div>
             </div>
-          )
-        })}
+
+            {kindFilter === 'new' ? (
+              <div className="pending-entry">
+                <h3>對話（new）：NPC 主動傳訊息俾玩家</h3>
+                <label>玩家
+                  <select value={newChat.player}
+                    onChange={(e) => setNewChat({ ...newChat, player: e.target.value })}>
+                    <option value="">請選擇</option>
+                    {(inbox.players || []).map((name) => (
+                      <option key={name} value={name}>{name}</option>
+                    ))}
+                  </select>
+                </label>
+                <label>NPC
+                  <input value={newChat.contact}
+                    onChange={(e) => setNewChat({ ...newChat, contact: e.target.value })} />
+                </label>
+                <label>message
+                  <textarea rows={3} value={newChat.message}
+                    onChange={(e) => setNewChat({ ...newChat, message: e.target.value })} />
+                </label>
+                <button type="button" disabled={busy || !newChat.player || !newChat.message.trim()}
+                  onClick={sendNewChat}>送出</button>
+              </div>
+            ) : inboxItems.length === 0 ? <p>冇符合篩選嘅項目。</p>
+            : inboxItems.map((entry) => {
+              const reply = replies[entry.id] || {}
+              const form = chatForms[entry.id] || {}
+              const giveItems = form.giveItems || ['']
+              return (
+                <div key={entry.id} className="pending-entry">
+                  <p><span className="kind-tag">{kindLabels[entry.kind]}</span>{' '}
+                    <strong>{entry.author}</strong>
+                    {entry.contact ? ` → ${entry.contact}` : ''}
+                    {entry.place ? ` · ${entry.place}` : ''} · {entry.at}</p>
+                  <div className="message-box">{entry.text}</div>
+                  {entry.trade && (
+                    <div className="trade-box">
+                      🤝 交易：俾 {(entry.trade.items || []).map((i) => i.name).join('、') || '無物品'}
+                      {entry.trade.money ? ` + $${entry.trade.money}` : ''}
+                    </div>
+                  )}
+
+                  {entry.kind === 'social' && (<>
+                    <label>主訊息
+                      <textarea rows={3} value={reply.main || ''}
+                        onChange={(e) => setReply(entry.id, 'main', e.target.value)} />
+                    </label>
+                    <label>行動
+                      <input value={reply.action || ''} placeholder="例如：同經理傾偈"
+                        onChange={(e) => setReply(entry.id, 'action', e.target.value)} />
+                    </label>
+                    <label>技能
+                      <select value={reply.skill || SKILLS[0]}
+                        onChange={(e) => setReply(entry.id, 'skill', e.target.value)}>
+                        {SKILLS.map((skill) => (
+                          <option key={skill} value={skill}>{skill}</option>
+                        ))}
+                      </select>
+                    </label>
+                    <label>門檻（DC）
+                      <input type="number" value={reply.threshold ?? 10}
+                        onChange={(e) => setReply(entry.id, 'threshold', e.target.value)} />
+                    </label>
+                    <label>成功訊息
+                      <textarea rows={2} value={reply.success || ''}
+                        onChange={(e) => setReply(entry.id, 'success', e.target.value)} />
+                    </label>
+                    <label>失敗訊息
+                      <textarea rows={2} value={reply.fail || ''}
+                        onChange={(e) => setReply(entry.id, 'fail', e.target.value)} />
+                    </label>
+                    <button type="button" disabled={busy || !reply.main || !reply.action}
+                      onClick={() => sendReply(entry)}>送出回覆</button>
+                  </>)}
+
+                  {entry.kind === 'chat' && (<>
+                    <label>{entry.contact} 回覆 message
+                      <textarea rows={3} value={form.message || ''}
+                        onChange={(e) => setChatForm(entry.id, 'message', e.target.value)} />
+                    </label>
+                    {!entry.trade ? (
+                      <button type="button" disabled={busy || !(form.message || '').trim()}
+                        onClick={() => sendChatReply(entry, 'none')}>送出回覆</button>
+                    ) : (<>
+                      <div className="trade-actions">
+                        <button type="button" disabled={busy}
+                          onClick={() => sendChatReply(entry, 'accept')}>✅ Accept 接受交易</button>
+                        <button type="button" className="deny" disabled={busy}
+                          onClick={() => sendChatReply(entry, 'deny')}>❌ Deny 拒絕交易</button>
+                        <button type="button" className="counter" disabled={busy}
+                          onClick={() => setChatForm(entry.id, 'showCounter', !form.showCounter)}>
+                          🔁 Counter 反交易</button>
+                      </div>
+                      {form.showCounter && (
+                        <div className="counter-box">
+                          <h4>{entry.contact} 收到（由 {entry.author} 俾）</h4>
+                          <div className="item-pills">
+                            {(entry.inventory || []).map((item) => {
+                              const picked = (form.receiveIds || []).includes(item.id)
+                              return (
+                                <button key={item.id} type="button"
+                                  className={picked ? 'pill picked' : 'pill'}
+                                  onClick={() => setChatForm(entry.id, 'receiveIds',
+                                    picked
+                                      ? (form.receiveIds || []).filter((id) => id !== item.id)
+                                      : [...(form.receiveIds || []), item.id])}>
+                                  {picked ? '✓ ' : ''}{item.name}
+                                </button>
+                              )
+                            })}
+                            {(entry.inventory || []).length === 0 && <span>玩家冇物品</span>}
+                          </div>
+                          <label>收金額 ${Number(form.receiveMoney) || 0} / ${entry.money}
+                            <input type="range" min="0" max={entry.money || 0} step="1"
+                              value={Number(form.receiveMoney) || 0}
+                              onChange={(e) => setChatForm(entry.id, 'receiveMoney', e.target.value)} />
+                          </label>
+                          <h4>{entry.contact} 俾 {entry.author}</h4>
+                          <label>俾金額 ${Number(form.giveMoney) || 0}
+                            <input type="range" min="0" max="1000" step="1"
+                              value={Number(form.giveMoney) || 0}
+                              onChange={(e) => setChatForm(entry.id, 'giveMoney', e.target.value)} />
+                          </label>
+                          {giveItems.map((name, i) => (
+                            <label key={i}>俾物品 {i + 1}
+                              <input value={name} placeholder="物品名"
+                                onChange={(e) => {
+                                  const next = [...giveItems]
+                                  next[i] = e.target.value
+                                  setChatForm(entry.id, 'giveItems', next)
+                                }} />
+                            </label>
+                          ))}
+                          <button type="button" className="ghost-btn"
+                            onClick={() => setChatForm(entry.id, 'giveItems', [...giveItems, ''])}>
+                            ＋ 加一件物品</button>
+                          <button type="button" disabled={busy}
+                            onClick={() => sendChatReply(entry, 'counter')}>
+                            送出反交易 + 回覆</button>
+                        </div>
+                      )}
+                    </>)}
+                  </>)}
+                </div>
+              )
+            })}
+          </>
+        )}
       </section>
 
       <section className="card danger">
