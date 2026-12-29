@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react'
+import React, { useEffect, useState } from 'react'
 
 const SKILLS = [
   '運動 Athletics', '雜技 Acrobatics', '巧手 Sleight of Hand', '隱匿 Stealth',
@@ -19,6 +19,39 @@ async function api(backend, body) {
   return res.json()
 }
 
+function PlaceMap({ value, onPick }) {
+  const ref = React.useRef(null)
+  React.useEffect(() => {
+    let map
+    function init() {
+      if (!ref.current || !window.L) return
+      map = window.L.map(ref.current).setView(
+        value ? [value.lat, value.lng] : [22.32, 114.2], 12)
+      window.L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png').addTo(map)
+      let marker = value ? window.L.marker([value.lat, value.lng]).addTo(map) : null
+      map.on('click', (e) => {
+        if (marker) marker.remove()
+        marker = window.L.marker(e.latlng).addTo(map)
+        onPick({ lat: e.latlng.lat, lng: e.latlng.lng })
+      })
+    }
+    if (window.L) init()
+    else {
+      const css = document.createElement('link')
+      css.rel = 'stylesheet'
+      css.href = 'https://unpkg.com/leaflet@1.9.4/dist/leaflet.css'
+      document.head.appendChild(css)
+      const js = document.createElement('script')
+      js.src = 'https://unpkg.com/leaflet@1.9.4/dist/leaflet.js'
+      js.onload = init
+      document.head.appendChild(js)
+    }
+    return () => { if (map) map.remove() }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [])
+  return <div ref={ref} style={{ height: 220, borderRadius: 8 }} />
+}
+
 export default function App() {
   const [backend, setBackend] = useState(
     () => localStorage.getItem('usaltfarmdm-backend') || DEFAULT_BACKEND)
@@ -35,6 +68,7 @@ export default function App() {
   const [kindFilter, setKindFilter] = useState('all')
   const [chatForms, setChatForms] = useState({})
   const [newChat, setNewChat] = useState({ player: '', contact: '阿高', message: '' })
+  const [jobForms, setJobForms] = useState({})
 
   useEffect(() => { localStorage.setItem('usaltfarmdm-backend', backend) }, [backend])
   useEffect(() => { localStorage.setItem('usaltfarmdm-admin-key', adminKey) }, [adminKey])
@@ -135,13 +169,19 @@ export default function App() {
   async function sendChatReply(entry, decision) {
     const form = chatForms[entry.id] || {}
     const receiveIds = form.receiveIds || []
+    const giveItems = (form.giveItems || [{ name: '', weight: '' }])
+      .map((x) => typeof x === 'string'
+        ? { name: x.trim(), weight: 1 }
+        : { name: (x.name || '').trim(), weight: Number(x.weight) || 1 })
+      .filter((x) => x.name)
     const counter = decision === 'counter' ? {
       receiveItemIds: receiveIds,
       receiveNames: (entry.inventory || [])
         .filter((i) => receiveIds.includes(i.id)).map((i) => i.name),
       receiveMoney: Number(form.receiveMoney) || 0,
-      giveMoney: Number(form.giveMoney) || 0,
-      giveItems: (form.giveItems || ['']).map((x) => x.trim()).filter(Boolean),
+      giveMoney: Number(form.giveMoney) || 0, giveItems,
+    } : decision === 'accept' ? {
+      giveMoney: Number(form.giveMoney) || 0, giveItems,
     } : null
     setBusy(true)
     try {
@@ -167,6 +207,28 @@ export default function App() {
       if (!data.ok) note(`❌ ${data.error}`)
       else { note(`✅ ${newChat.contact} 已傳訊息俾 ${newChat.player}`); setNewChat({ ...newChat, message: '' }) }
     } catch (err) { note(`❌ 連唔到後端：${err.message}`) }
+    setBusy(false)
+  }
+  function setJob(id, idx, key, value) {
+    setJobForms((f) => {
+      const jobs = [...(f[id] || [{}])]
+      jobs[idx] = { ...(jobs[idx] || {}), [key]: value }
+      return { ...f, [id]: jobs }
+    })
+  }
+  async function sendJobOffer(entry) {
+    const jobs = (jobForms[entry.id] || [{}]).filter((j) => j.place && j.manager)
+    setBusy(true)
+    try {
+      const data = await api(backend, {
+        action: 'admin_job_offer', adminKey, entryId: entry.id, jobs,
+      })
+      if (!data.ok) note(`❌ ${data.error}`)
+      else {
+        note(`✅ 已俾 ${entry.author} ${jobs.length} 份工`)
+        setInbox((box) => box && ({ ...box, items: box.items.filter((e) => e.id !== entry.id) }))
+      }
+    } catch (err) { note(`❌ ${err.message}`) }
     setBusy(false)
   }
   const kindLabels = { job: '找工作', social: '社交／探索', chat: '對話（reply）', new: '對話（new）' }
@@ -266,7 +328,8 @@ export default function App() {
             : inboxItems.map((entry) => {
               const reply = replies[entry.id] || {}
               const form = chatForms[entry.id] || {}
-              const giveItems = form.giveItems || ['']
+              const giveItems = (form.giveItems || [{ name: '', weight: '' }])
+                .map((x) => typeof x === 'string' ? { name: x, weight: '' } : x)
               return (
                 <div key={entry.id} className="pending-entry">
                   <p><span className="kind-tag">{kindLabels[entry.kind]}</span>{' '}
@@ -281,6 +344,53 @@ export default function App() {
                     </div>
                   )}
 
+                  {entry.kind === 'job' && (<>
+                    {(jobForms[entry.id] || [{}]).map((job, idx) => (
+                      <div key={idx} className="counter-box">
+                        <h4>工作 {idx + 1}</h4>
+                        <label>地點名
+                          <input value={job.place || ''} placeholder="例如：觀塘茶餐廳"
+                            onChange={(e) => setJob(entry.id, idx, 'place', e.target.value)} />
+                        </label>
+                        <p className="fineprint">喺地圖撳地點{job.lat ? `（${job.lat.toFixed(4)}, ${job.lng.toFixed(4)}）` : ''}</p>
+                        <PlaceMap value={job.lat ? { lat: job.lat, lng: job.lng } : null}
+                          onPick={(pos) => { setJob(entry.id, idx, 'lat', pos.lat); setJob(entry.id, idx, 'lng', pos.lng) }} />
+                        <label>經理名
+                          <input value={job.manager || ''}
+                            onChange={(e) => setJob(entry.id, idx, 'manager', e.target.value)} />
+                        </label>
+                        <label>工作描述
+                          <textarea rows={2} value={job.description || ''}
+                            onChange={(e) => setJob(entry.id, idx, 'description', e.target.value)} />
+                        </label>
+                        <label>技能
+                          <select value={job.skill || SKILLS[0]}
+                            onChange={(e) => setJob(entry.id, idx, 'skill', e.target.value)}>
+                            {SKILLS.map((s) => <option key={s} value={s}>{s}</option>)}
+                          </select>
+                        </label>
+                        <label>門檻（DC）
+                          <input type="number" value={job.threshold ?? 10}
+                            onChange={(e) => setJob(entry.id, idx, 'threshold', e.target.value)} />
+                        </label>
+                        <label>成功訊息
+                          <textarea rows={2} value={job.success || ''}
+                            onChange={(e) => setJob(entry.id, idx, 'success', e.target.value)} />
+                        </label>
+                        <label>失敗訊息
+                          <textarea rows={2} value={job.fail || ''}
+                            onChange={(e) => setJob(entry.id, idx, 'fail', e.target.value)} />
+                        </label>
+                      </div>
+                    ))}
+                    <button type="button" className="ghost-btn"
+                      onClick={() => setJobForms((f) => ({
+                        ...f, [entry.id]: [...(f[entry.id] || [{}]), {}] }))}>
+                      ＋ 加一份工</button>
+                    <button type="button" disabled={busy
+                      || !(jobForms[entry.id] || [{}]).some((j) => j.place && j.manager)}
+                      onClick={() => sendJobOffer(entry)}>送出工作</button>
+                  </>)}
                   {entry.kind === 'social' && (<>
                     <label>主訊息
                       <textarea rows={3} value={reply.main || ''}
@@ -325,13 +435,52 @@ export default function App() {
                     ) : (<>
                       <div className="trade-actions">
                         <button type="button" disabled={busy}
-                          onClick={() => sendChatReply(entry, 'accept')}>✅ Accept 接受交易</button>
+                          onClick={() => setChatForm(entry.id, 'showAccept', !form.showAccept)}>
+                          ✅ Accept 接受交易</button>
                         <button type="button" className="deny" disabled={busy}
                           onClick={() => sendChatReply(entry, 'deny')}>❌ Deny 拒絕交易</button>
                         <button type="button" className="counter" disabled={busy}
                           onClick={() => setChatForm(entry.id, 'showCounter', !form.showCounter)}>
                           🔁 Counter 反交易</button>
                       </div>
+                      {form.showAccept && (
+                        <div className="counter-box">
+                          <h4>{entry.contact} 俾 {entry.author}</h4>
+                          <label>俾金額 ${Number(form.giveMoney) || 0}
+                            <input type="range" min="0" max="1000" step="1"
+                              value={Number(form.giveMoney) || 0}
+                              onChange={(e) => setChatForm(entry.id, 'giveMoney', e.target.value)} />
+                          </label>
+                          {giveItems.map((item, i) => (
+                            <div key={i} className="give-item-row">
+                              <label>俾物品 {i + 1} 名
+                                <input value={item.name} placeholder="物品名"
+                                  onChange={(e) => {
+                                    const next = [...giveItems]
+                                    next[i] = { ...next[i], name: e.target.value }
+                                    setChatForm(entry.id, 'giveItems', next)
+                                  }} />
+                              </label>
+                              <label>重量 kg
+                                <input type="number" step="0.1" min="0" value={item.weight}
+                                  placeholder="1"
+                                  onChange={(e) => {
+                                    const next = [...giveItems]
+                                    next[i] = { ...next[i], weight: e.target.value }
+                                    setChatForm(entry.id, 'giveItems', next)
+                                  }} />
+                              </label>
+                            </div>
+                          ))}
+                          <button type="button" className="ghost-btn"
+                            onClick={() => setChatForm(entry.id, 'giveItems',
+                              [...giveItems, { name: '', weight: '' }])}>
+                            ＋ 加一件物品</button>
+                          <button type="button" disabled={busy}
+                            onClick={() => sendChatReply(entry, 'accept')}>
+                            確認接受 + 回覆</button>
+                        </div>
+                      )}
                       {form.showCounter && (
                         <div className="counter-box">
                           <h4>{entry.contact} 收到（由 {entry.author} 俾）</h4>
@@ -362,18 +511,30 @@ export default function App() {
                               value={Number(form.giveMoney) || 0}
                               onChange={(e) => setChatForm(entry.id, 'giveMoney', e.target.value)} />
                           </label>
-                          {giveItems.map((name, i) => (
-                            <label key={i}>俾物品 {i + 1}
-                              <input value={name} placeholder="物品名"
-                                onChange={(e) => {
-                                  const next = [...giveItems]
-                                  next[i] = e.target.value
-                                  setChatForm(entry.id, 'giveItems', next)
-                                }} />
-                            </label>
+                          {giveItems.map((item, i) => (
+                            <div key={i} className="give-item-row">
+                              <label>俾物品 {i + 1} 名
+                                <input value={item.name} placeholder="物品名"
+                                  onChange={(e) => {
+                                    const next = [...giveItems]
+                                    next[i] = { ...next[i], name: e.target.value }
+                                    setChatForm(entry.id, 'giveItems', next)
+                                  }} />
+                              </label>
+                              <label>重量 kg
+                                <input type="number" step="0.1" min="0" value={item.weight}
+                                  placeholder="1"
+                                  onChange={(e) => {
+                                    const next = [...giveItems]
+                                    next[i] = { ...next[i], weight: e.target.value }
+                                    setChatForm(entry.id, 'giveItems', next)
+                                  }} />
+                              </label>
+                            </div>
                           ))}
                           <button type="button" className="ghost-btn"
-                            onClick={() => setChatForm(entry.id, 'giveItems', [...giveItems, ''])}>
+                            onClick={() => setChatForm(entry.id, 'giveItems',
+                              [...giveItems, { name: '', weight: '' }])}>
                             ＋ 加一件物品</button>
                           <button type="button" disabled={busy}
                             onClick={() => sendChatReply(entry, 'counter')}>
