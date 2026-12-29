@@ -197,6 +197,24 @@ export default function App() {
     } catch (err) { note(`❌ 連唔到後端：${err.message}`) }
     setBusy(false)
   }
+  async function updateDice(entry) {
+    const form = chatForms[entry.id] || {}
+    setBusy(true)
+    try {
+      const data = await api(backend, {
+        action: 'admin_update_dice', adminKey, entryId: entry.id,
+        roll: Number(form.diceRoll ?? entry.dice?.roll) || 1,
+        bonus: Number(form.diceBonus ?? entry.dice?.bonus) || 0,
+      })
+      if (!data.ok) note(`❌ ${data.error}`)
+      else {
+        note(`🎲 已改 ${entry.author} 遊說 d20 = ${data.dice.roll} (${data.dice.bonus >= 0 ? '+' : ''}${data.dice.bonus}) = ${data.dice.total}`)
+        setInbox((box) => box && ({ ...box, items: box.items.map((e) =>
+          e.id === entry.id ? { ...e, dice: data.dice } : e) }))
+      }
+    } catch (err) { note(`❌ 連唔到後端：${err.message}`) }
+    setBusy(false)
+  }
   async function sendNewChat() {
     setBusy(true)
     try {
@@ -425,6 +443,23 @@ export default function App() {
                   </>)}
 
                   {entry.kind === 'chat' && (<>
+                    <div className="counter-box">
+                      <h4>遊說 Persuasion d20（DM 可改）</h4>
+                      <label>d20
+                        <input type="number" min="1" max="20"
+                          value={form.diceRoll ?? entry.dice?.roll ?? ''}
+                          onChange={(e) => setChatForm(entry.id, 'diceRoll', e.target.value)} />
+                      </label>
+                      <label>加值 bonus
+                        <input type="number"
+                          value={form.diceBonus ?? entry.dice?.bonus ?? ''}
+                          onChange={(e) => setChatForm(entry.id, 'diceBonus', e.target.value)} />
+                      </label>
+                      <p className="fineprint">總數 = {(Number(form.diceRoll ?? entry.dice?.roll) || 0)
+                        + (Number(form.diceBonus ?? entry.dice?.bonus) || 0)}</p>
+                      <button type="button" className="ghost-btn" disabled={busy}
+                        onClick={() => updateDice(entry)}>儲存 d20</button>
+                    </div>
                     <label>{entry.contact} 回覆 message
                       <textarea rows={3} value={form.message || ''}
                         onChange={(e) => setChatForm(entry.id, 'message', e.target.value)} />
