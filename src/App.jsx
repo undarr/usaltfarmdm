@@ -19,7 +19,7 @@ async function api(backend, body) {
   return res.json()
 }
 
-function PlaceMap({ value, onPick }) {
+function PlaceMap({ value, onPick, readOnly }) {
   const ref = React.useRef(null)
   React.useEffect(() => {
     let map
@@ -29,7 +29,7 @@ function PlaceMap({ value, onPick }) {
         value ? [value.lat, value.lng] : [22.32, 114.2], 12)
       window.L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png').addTo(map)
       let marker = value ? window.L.marker([value.lat, value.lng]).addTo(map) : null
-      map.on('click', (e) => {
+      if (!readOnly) map.on('click', (e) => {
         if (marker) marker.remove()
         marker = window.L.marker(e.latlng).addTo(map)
         onPick({ lat: e.latlng.lat, lng: e.latlng.lng })
@@ -355,6 +355,15 @@ export default function App() {
                     {entry.contact ? ` → ${entry.contact}` : ''}
                     {entry.place ? ` · ${entry.place}` : ''} · {entry.at}</p>
                   <div className="message-box">{entry.text}</div>
+                  {(entry.kind === 'job' || entry.kind === 'social') && (() => {
+                    const m = String(entry.place || entry.text || '')
+                      .match(/(\d+\.\d+)\s*,\s*(\d+\.\d+)/)
+                    return m ? (<>
+                      <p className="fineprint">玩家選擇地點（{m[1]}, {m[2]}）</p>
+                      <PlaceMap readOnly
+                        value={{ lat: Number(m[1]), lng: Number(m[2]) }} />
+                    </>) : null
+                  })()}
                   {entry.trade && (
                     <div className="trade-box">
                       🤝 交易：俾 {(entry.trade.items || []).map((i) => i.name).join('、') || '無物品'}
@@ -366,7 +375,11 @@ export default function App() {
                     {(jobForms[entry.id] || [{}]).map((job, idx) => (
                       <div key={idx} className="counter-box">
                         <h4>工作 {idx + 1}</h4>
-                        <label>地點名
+                        <label>工作名
+                          <input value={job.job || ''} placeholder="例如：茶餐廳侍應"
+                            onChange={(e) => setJob(entry.id, idx, 'job', e.target.value)} />
+                        </label>
+                        <label>場地名
                           <input value={job.place || ''} placeholder="例如：觀塘茶餐廳"
                             onChange={(e) => setJob(entry.id, idx, 'place', e.target.value)} />
                         </label>
