@@ -19,7 +19,7 @@ async function api(backend, body) {
   return res.json()
 }
 
-function PlaceMap({ value, onPick, readOnly }) {
+function PlaceMap({ value, onPick, readOnly, playerPos }) {
   const ref = React.useRef(null)
   React.useEffect(() => {
     let map
@@ -29,6 +29,9 @@ function PlaceMap({ value, onPick, readOnly }) {
         value ? [value.lat, value.lng] : [22.32, 114.2], 12)
       window.L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png').addTo(map)
       let marker = value ? window.L.marker([value.lat, value.lng]).addTo(map) : null
+      if (playerPos) window.L.marker([playerPos.lat, playerPos.lng], {
+        icon: window.L.divIcon({ className: '', html: '🙂', iconSize: [24, 24], iconAnchor: [12, 12] }),
+      }).addTo(map).bindTooltip('玩家位置')
       if (!readOnly) map.on('click', (e) => {
         if (marker) marker.remove()
         marker = window.L.marker(e.latlng).addTo(map)
@@ -234,7 +237,7 @@ export default function App() {
     })
   }
   async function sendJobOffer(entry) {
-    const jobs = (jobForms[entry.id] || [{}]).filter((j) => j.place && j.manager)
+    const jobs = (jobForms[entry.id] || [{}]).filter((j) => j.manager && j.lat != null && j.lng != null)
     setBusy(true)
     try {
       const data = await api(backend, {
@@ -378,12 +381,9 @@ export default function App() {
                           <input value={job.job || ''} placeholder="例如：茶餐廳侍應"
                             onChange={(e) => setJob(entry.id, idx, 'job', e.target.value)} />
                         </label>
-                        <label>場地名
-                          <input value={job.place || ''} placeholder="例如：觀塘茶餐廳"
-                            onChange={(e) => setJob(entry.id, idx, 'place', e.target.value)} />
-                        </label>
                         <p className="fineprint">喺地圖撳地點{job.lat ? `（${job.lat.toFixed(4)}, ${job.lng.toFixed(4)}）` : ''}</p>
                         <PlaceMap value={job.lat ? { lat: job.lat, lng: job.lng } : null}
+                          playerPos={(() => { const m = String(entry.place || entry.text || '').match(/(\d+\.\d+)\s*,\s*(\d+\.\d+)/); return m ? { lat: Number(m[1]), lng: Number(m[2]) } : null })()}
                           onPick={(pos) => { setJob(entry.id, idx, 'lat', pos.lat); setJob(entry.id, idx, 'lng', pos.lng) }} />
                         <label>經理名
                           <input value={job.manager || ''}
@@ -418,7 +418,7 @@ export default function App() {
                         ...f, [entry.id]: [...(f[entry.id] || [{}]), {}] }))}>
                       ＋ 加一份工</button>
                     <button type="button" disabled={busy
-                      || !(jobForms[entry.id] || [{}]).some((j) => j.place && j.manager)}
+                      || !(jobForms[entry.id] || [{}]).some((j) => j.manager && j.lat != null && j.lng != null)}
                       onClick={() => sendJobOffer(entry)}>送出工作</button>
                   </>)}
                   {entry.kind === 'social' && (<>
