@@ -203,12 +203,11 @@ export default function App() {
     try {
       const data = await api(backend, {
         action: 'admin_update_dice', adminKey, entryId: entry.id,
-        roll: Number(form.diceRoll ?? entry.dice?.roll) || 1,
-        bonus: Number(form.diceBonus ?? entry.dice?.bonus) || 0,
+        skill: form.diceSkill || entry.dice?.skill || '遊說 Persuasion',
       })
       if (!data.ok) note(`❌ ${data.error}`)
       else {
-        note(`🎲 已改 ${entry.author} 遊說 d20 = ${data.dice.roll} (${data.dice.bonus >= 0 ? '+' : ''}${data.dice.bonus}) = ${data.dice.total}`)
+        note(`🎲 已改 ${entry.author} ${data.dice.skill} d20 = ${data.dice.roll} (${data.dice.bonus >= 0 ? '+' : ''}${data.dice.bonus}) = ${data.dice.total}`)
         setInbox((box) => box && ({ ...box, items: box.items.map((e) =>
           e.id === entry.id ? { ...e, dice: data.dice } : e) }))
       }
@@ -457,21 +456,28 @@ export default function App() {
 
                   {entry.kind === 'chat' && (<>
                     <div className="counter-box">
-                      <h4>遊說 Persuasion d20（DM 可改）</h4>
-                      <label>d20
-                        <input type="number" min="1" max="20"
-                          value={form.diceRoll ?? entry.dice?.roll ?? ''}
-                          onChange={(e) => setChatForm(entry.id, 'diceRoll', e.target.value)} />
+                      <h4>技能檢定（DM 只可改技能）</h4>
+                      <label>技能 skill
+                        <select value={form.diceSkill || entry.dice?.skill || '遊說 Persuasion'}
+                          onChange={(e) => setChatForm(entry.id, 'diceSkill', e.target.value)}>
+                          {SKILLS.map((skill) => (
+                            <option key={skill} value={skill}>{skill}</option>
+                          ))}
+                        </select>
                       </label>
-                      <label>加值 bonus
-                        <input type="number"
-                          value={form.diceBonus ?? entry.dice?.bonus ?? ''}
-                          onChange={(e) => setChatForm(entry.id, 'diceBonus', e.target.value)} />
-                      </label>
-                      <p className="fineprint">總數 = {(Number(form.diceRoll ?? entry.dice?.roll) || 0)
-                        + (Number(form.diceBonus ?? entry.dice?.bonus) || 0)}</p>
+                      <p className="fineprint">
+                        {`d20 = ${entry.dice?.roll ?? '-'}（不可改）`}
+                        {` · 加值 bonus = ${(() => {
+                          const skill = form.diceSkill || entry.dice?.skill || '遊說 Persuasion'
+                          const bonus = entry.skillBonuses?.[skill] ?? entry.dice?.bonus ?? 0
+                          return `${bonus >= 0 ? '+' : ''}${bonus}`
+                        })()}（跟技能，自動計）`}
+                        {` · 總數 = ${(entry.dice?.roll || 0)
+                          + (entry.skillBonuses?.[form.diceSkill || entry.dice?.skill || '遊說 Persuasion']
+                            ?? entry.dice?.bonus ?? 0)}`}
+                      </p>
                       <button type="button" className="ghost-btn" disabled={busy}
-                        onClick={() => updateDice(entry)}>儲存 d20</button>
+                        onClick={() => updateDice(entry)}>儲存技能</button>
                     </div>
                     <label>{entry.contact} 回覆 message
                       <textarea rows={3} value={form.message || ''}
