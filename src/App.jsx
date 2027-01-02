@@ -19,6 +19,15 @@ async function api(backend, body) {
   return res.json()
 }
 
+function fmtDate(value) {
+  if (!value) return ''
+  const d = new Date(value)
+  if (Number.isNaN(d.getTime())) return String(value)
+  const pad = (n) => String(n).padStart(2, '0')
+  return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())} `
+    + `${pad(d.getHours())}:${pad(d.getMinutes())}`
+}
+
 function PlaceMap({ value, onPick, readOnly, playerPos }) {
   const ref = React.useRef(null)
   React.useEffect(() => {
@@ -390,36 +399,44 @@ export default function App() {
                       onClick={() => setOutcome({
                         gainItems: [...gain, { name: '', weight: '' }] })}>
                       ＋ 加一件得到物品</button>
-                    {lose.map((item, i) => (
+                    {lose.map((item, i) => {
+                      const brought = entry.broughtItems || []
+                      const currentSelf = (entry.inventory || [])
+                        .filter((inv) => inv.place !== 'home')
+                      const byId = new Map()
+                      brought.forEach((inv) => byId.set(inv.id,
+                        { ...inv, source: '活動時帶住' }))
+                      currentSelf.forEach((inv) => byId.set(inv.id,
+                        { ...inv, source: brought.some((b) => b.id === inv.id)
+                          ? '活動時帶住 · 而家身上' : '而家身上' }))
+                      const options = [...byId.values()]
+                      return (
                       <div key={`l${i}`} className="give-item-row">
-                        <label>失去物品 {i + 1}
-                          <select value={item.name || ''}
+                        <label>失去物品 {i + 1}（只可揀活動時帶住／而家身上）
+                          <select value={item.id || ''}
                             onChange={(e) => {
+                              const picked = options.find(
+                                (o) => o.id === e.target.value)
                               const next = [...lose]
-                              next[i] = { ...next[i], name: e.target.value }
+                              next[i] = picked
+                                ? { id: picked.id, name: picked.name }
+                                : { id: '', name: '' }
                               setOutcome({ loseItems: next })
                             }}>
                             <option value="">（揀物品）</option>
-                            {(entry.inventory || []).map((inv) => (
-                              <option key={inv.id} value={inv.name}>
-                                {inv.name}（{inv.place === 'home' ? '屋企' : '身上'}）
+                            {options.map((inv) => (
+                              <option key={inv.id} value={inv.id}>
+                                {inv.name}（{inv.source}）
                               </option>
                             ))}
                           </select>
                         </label>
-                        <label>冇咗件物品時扣 $（fallback）
-                          <input type="number" min="0" value={item.fallback ?? 0}
-                            onChange={(e) => {
-                              const next = [...lose]
-                              next[i] = { ...next[i], fallback: e.target.value }
-                              setOutcome({ loseItems: next })
-                            }} />
-                        </label>
                       </div>
-                    ))}
+                      )
+                    })}
                     <button type="button" className="ghost-btn"
                       onClick={() => setOutcome({
-                        loseItems: [...lose, { name: '', fallback: 0 }] })}>
+                        loseItems: [...lose, { id: '', name: '' }] })}>
                       ＋ 加一件失去物品</button>
                   </div>
                 )
@@ -429,7 +446,7 @@ export default function App() {
                   <p><span className="kind-tag">{kindLabels[entry.kind]}</span>{' '}
                     <strong>{entry.author}</strong>
                     {entry.contact ? ` → ${entry.contact}` : ''}
-                    {entry.place ? ` · ${entry.place}` : ''} · {entry.at}</p>
+                    {entry.place ? ` · ${entry.place}` : ''} · {fmtDate(entry.at)}</p>
                   <div className="message-box">{entry.text}</div>
                   {(entry.kind === 'job' || entry.kind === 'social') && (() => {
                     const m = String(entry.place || entry.text || '')
@@ -496,6 +513,22 @@ export default function App() {
                       onClick={() => sendJobOffer(entry)}>送出工作</button>
                   </>)}
                   {entry.kind === 'social' && (<>
+                    <div className="trade-box">
+                      <p>🎲 玩家擲骰：{entry.dice
+                        ? `d20 = ${entry.dice.roll}`
+                          + `${entry.dice.skill ? `（${entry.dice.skill} ${entry.dice.bonus >= 0 ? '+' : ''}${entry.dice.bonus}）` : ''}`
+                          + ` = ${entry.dice.total}`
+                        : '冇擲骰記錄'}</p>
+                      <p>💰 而家金錢：${entry.money ?? 0}
+                        {entry.budget != null ? ` · 預算 $${entry.budget}` : ''}</p>
+                      <p>🎒 而家物品：{(entry.inventory || []).length
+                        ? entry.inventory.map((inv) =>
+                          `${inv.name}（${inv.place === 'home' ? '屋企' : '身上'}）`).join('、')
+                        : '冇物品'}</p>
+                      <p>🧳 活動時帶住：{(entry.broughtItems || []).length
+                        ? entry.broughtItems.map((inv) => inv.name).join('、')
+                        : '冇記錄（舊行動）'}</p>
+                    </div>
                     <label>主訊息
                       <textarea rows={3} value={reply.main || ''}
                         onChange={(e) => setReply(entry.id, 'main', e.target.value)} />
