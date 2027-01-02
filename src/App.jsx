@@ -152,6 +152,8 @@ export default function App() {
           skill: reply.skill || SKILLS[0],
           threshold: Number(reply.threshold) || 10,
           success: reply.success || '', fail: reply.fail || '',
+          successOutcome: reply.successOutcome || {},
+          failOutcome: reply.failOutcome || {},
         },
       })
       if (!data.ok) note(`❌ ${data.error}`)
@@ -350,6 +352,78 @@ export default function App() {
               const form = chatForms[entry.id] || {}
               const giveItems = (form.giveItems || [{ name: '', weight: '' }])
                 .map((x) => typeof x === 'string' ? { name: x, weight: '' } : x)
+              const outcomeEditor = (key, label) => {
+                const outcome = reply[key] || {}
+                const gain = outcome.gainItems || []
+                const lose = outcome.loseItems || []
+                const setOutcome = (patch) =>
+                  setReply(entry.id, key, { ...outcome, ...patch })
+                return (
+                  <div className="counter-box">
+                    <h4>{label}後果</h4>
+                    <label>金錢變化 $（正數得到，負數失去，可跌至負數）
+                      <input type="number" value={outcome.money ?? 0}
+                        onChange={(e) => setOutcome({ money: e.target.value })} />
+                    </label>
+                    {gain.map((item, i) => (
+                      <div key={`g${i}`} className="give-item-row">
+                        <label>得到物品 {i + 1} 名
+                          <input value={item.name} placeholder="物品名"
+                            onChange={(e) => {
+                              const next = [...gain]
+                              next[i] = { ...next[i], name: e.target.value }
+                              setOutcome({ gainItems: next })
+                            }} />
+                        </label>
+                        <label>重量 kg
+                          <input type="number" step="0.1" min="0"
+                            value={item.weight} placeholder="1"
+                            onChange={(e) => {
+                              const next = [...gain]
+                              next[i] = { ...next[i], weight: e.target.value }
+                              setOutcome({ gainItems: next })
+                            }} />
+                        </label>
+                      </div>
+                    ))}
+                    <button type="button" className="ghost-btn"
+                      onClick={() => setOutcome({
+                        gainItems: [...gain, { name: '', weight: '' }] })}>
+                      ＋ 加一件得到物品</button>
+                    {lose.map((item, i) => (
+                      <div key={`l${i}`} className="give-item-row">
+                        <label>失去物品 {i + 1}
+                          <select value={item.name || ''}
+                            onChange={(e) => {
+                              const next = [...lose]
+                              next[i] = { ...next[i], name: e.target.value }
+                              setOutcome({ loseItems: next })
+                            }}>
+                            <option value="">（揀物品）</option>
+                            {(entry.inventory || []).map((inv) => (
+                              <option key={inv.id} value={inv.name}>
+                                {inv.name}（{inv.place === 'home' ? '屋企' : '身上'}）
+                              </option>
+                            ))}
+                          </select>
+                        </label>
+                        <label>冇咗件物品時扣 $（fallback）
+                          <input type="number" min="0" value={item.fallback ?? 0}
+                            onChange={(e) => {
+                              const next = [...lose]
+                              next[i] = { ...next[i], fallback: e.target.value }
+                              setOutcome({ loseItems: next })
+                            }} />
+                        </label>
+                      </div>
+                    ))}
+                    <button type="button" className="ghost-btn"
+                      onClick={() => setOutcome({
+                        loseItems: [...lose, { name: '', fallback: 0 }] })}>
+                      ＋ 加一件失去物品</button>
+                  </div>
+                )
+              }
               return (
                 <div key={entry.id} className="pending-entry">
                   <p><span className="kind-tag">{kindLabels[entry.kind]}</span>{' '}
@@ -450,6 +524,8 @@ export default function App() {
                       <textarea rows={2} value={reply.fail || ''}
                         onChange={(e) => setReply(entry.id, 'fail', e.target.value)} />
                     </label>
+                    {outcomeEditor('successOutcome', '成功')}
+                    {outcomeEditor('failOutcome', '失敗')}
                     <button type="button" disabled={busy || !reply.main || !reply.action}
                       onClick={() => sendReply(entry)}>送出回覆</button>
                   </>)}
