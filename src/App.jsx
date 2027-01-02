@@ -399,48 +399,40 @@ export default function App() {
                       onClick={() => setOutcome({
                         gainItems: [...gain, { name: '', weight: '' }] })}>
                       ＋ 加一件得到物品</button>
-                    {lose.map((item, i) => {
-                      const lockedIds = new Set(
-                        (entry.tradeLockedItems || []).map((t) => t.id))
-                      const brought = (entry.broughtItems || [])
-                        .filter((inv) => !lockedIds.has(inv.id))
-                      const current = (entry.inventory || [])
-                        .filter((inv) => !lockedIds.has(inv.id))
-                      const byId = new Map()
-                      brought.forEach((inv) => byId.set(inv.id,
-                        { ...inv, source: '活動時帶住' }))
-                      current.forEach((inv) => byId.set(inv.id,
-                        { ...inv, source: (brought.some((b) => b.id === inv.id)
-                          ? '活動時帶住 · ' : '')
-                          + (inv.place === 'home' ? '而家喺屋企' : '而家身上') }))
-                      const options = [...byId.values()]
-                      return (
+                    {lose.map((item, i) => (
                       <div key={`l${i}`} className="give-item-row">
-                        <label>失去物品 {i + 1}（活動時帶住 ∪ 而家持有，交易鎖定除外）
+                        <label>失去物品 {i + 1}（只可揀活動時帶住）
                           <select value={item.id || ''}
                             onChange={(e) => {
-                              const picked = options.find(
+                              const picked = (entry.broughtItems || []).find(
                                 (o) => o.id === e.target.value)
                               const next = [...lose]
                               next[i] = picked
-                                ? { id: picked.id, name: picked.name }
-                                : { id: '', name: '' }
+                                ? { ...next[i], id: picked.id, name: picked.name }
+                                : { ...next[i], id: '', name: '' }
                               setOutcome({ loseItems: next })
                             }}>
                             <option value="">（揀物品）</option>
-                            {options.map((inv) => (
+                            {(entry.broughtItems || []).map((inv) => (
                               <option key={inv.id} value={inv.id}>
-                                {inv.name}（{inv.source}）
+                                {inv.name}
                               </option>
                             ))}
                           </select>
                         </label>
+                        <label>確認時冇咗件物品就扣 $（fallback）
+                          <input type="number" min="0" value={item.fallback ?? 0}
+                            onChange={(e) => {
+                              const next = [...lose]
+                              next[i] = { ...next[i], fallback: e.target.value }
+                              setOutcome({ loseItems: next })
+                            }} />
+                        </label>
                       </div>
-                      )
-                    })}
+                    ))}
                     <button type="button" className="ghost-btn"
                       onClick={() => setOutcome({
-                        loseItems: [...lose, { id: '', name: '' }] })}>
+                        loseItems: [...lose, { id: '', name: '', fallback: 0 }] })}>
                       ＋ 加一件失去物品</button>
                   </div>
                 )
